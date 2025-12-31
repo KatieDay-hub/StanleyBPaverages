@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blood Pressure Averages</title>
+  <style>
+    :root { --bg:#fff; --text:#222; --muted:#666; --primary:#005eb8; --primary-contrast:#fff; --border:#dcdcdc; --table-header:#f4f7fb; }
+    body{font-family:Arial,Helvetica,sans-serif;margin:0;background:var(--bg);color:var(--text);line-height:1.5}
+    .container{max-width:900px;margin:0 auto;padding:24px}
+    header h1{margin:0 0 8px 0}
+    header p{margin:0 0 16px 0;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
+    label{display:block;font-weight:600;margin-bottom:6px}
+    input[type="number"],input[type="text"],input[type="date"]{width:100%;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:16px}
+    .actions{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}
+    button{border:none;border-radius:6px;padding:10px 14px;font-size:16px;cursor:pointer}
+    .btn-primary{background:var(--primary);color:var(--primary-contrast)}
+    .btn-secondary{background:#e8eef7;color:var(--primary)}
+    .btn-danger{background:#e74c3c;color:#fff}
+    table{width:100%;border-collapse:collapse;margin-top:16px}
+    th,td{border:1px solid var(--border);padding:10px;text-align:left}
+    th{background:var(--table-header)}
+    tfoot td{font-weight:700}
+    .summary{margin-top:8px;color:var(--muted)}
+    .note{font-size:14px;color:var(--muted)}
+    .cell-editing{padding:6px 8px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Blood Pressure Averages</h1>
+      <p>Enter readings below. The average is updated automatically. Dates display in UK format (<strong>dd‑mm‑yyyy</strong>).</p>
+    </header>
+
+    <section aria-label="Add blood pressure readings">
+      <div class="grid">
+        <div>
+          <label for="readingDate">Date</label>
+          <input type="date" id="readingDate" />
+        </div>
+        <div>
+          <label for="systolic">Systolic (mmHg)</label>
+          <input type="number" id="systolic" inputmode="numeric" min="50" max="250" placeholder="e.g. 120" />
+        </div>
+        <div>
+          <label for="diastolic">Diastolic (mmHg)</label>
+          <input type="number" id="diastolic" inputmode="numeric" min="30" max="150" placeholder="e.g. 80" />
+        </div>
+        <div>
+          <label for="notes">Notes (optional)</label>
+          <input type="text" id="notes" maxlength="120" placeholder="e.g. after medication, morning" />
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn-primary" onclick="addReading()">Add Reading</button>
+        <button class="btn-secondary" onclick="clearReadings()">Clear All Readings</button>
+        <button class="btn-secondary" onclick="sendEmail()">Send Readings via Email</button>
+      </div>
+      <p class="note">Tip: After adding a reading, focus returns to the Systolic box for faster entry.</p>
+    </section>
+
+    <section aria-label="Readings table">
+      <table id="readingsTable" aria-describedby="tableHelp">
+        <caption id="tableHelp" class="note">Double‑click the Date in any row to edit it; press Enter or click away to save.</caption>
+        <thead>
+          <tr>
+            <th scope="col">Date (dd‑mm‑yyyy)</th>
+            <th scope="col">Systolic</th>
+            <th scope="col">Diastolic</th>
+            <th scope="col">Notes</th>
+            <th scope="col">Actions</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot>
+          <tr>
+            <td>—</td>
+            <td id="avgSystolic">–</td>
+            <td id="avgDiastolic">–</td>
+            <td colspan="2">Average (mmHg)</td>
+          </tr>
+        </tfoot>
+      </table>
+      <div class="summary" id="summary">Total readings: 0</div>
+    </section>
+  </div>
+
+  <script>
+    // Utility: to UK display using en-GB locale regardless of browser
+    function toUKDisplayFromISO(iso){
+      const [y,m,d] = iso.split('-').map(Number);
+      if(!y||!m||!d) return iso;
+      const dt = new Date(Date.UTC(y, m-1, d));
+      const parts = dt.toLocaleDateString('en-GB').split('/'); // dd/mm/yyyy
+      return `${parts[0]}-${parts[1]}-${parts[2]}`;            // dd-mm-yyyy
+    }
+    function toISOFromPicker(input){
+      // Use valueAsDate when available to avoid timezone issues (MDN warns about UTC)
+      // We'll read UTC components to build yyyy-mm-dd reliably.
+      const d = input.valueAsDate;
+      if (d instanceof Date) {
+        const y = d.getUTCFullYear();
+        const m = String(d.getUTCMonth()+1).padStart(2,'0');
+        const day = String(d.getUTCDate()).padStart(2,'0');
+        return `${y}-${m}-${day}`;
+      }
+      return input.value; // fallback
+    }
+
+    // Prefill date with today
+    (function initDate(){
+      const today = new Date();
+      const iso = `${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+      const dateEl=document.getElementById('readingDate');
+      if(dateEl && !dateEl.value) dateEl.value = iso;
+    })();
+
+    function addReading(){
+      const dateEl=document.getElementById('readingDate');
+      const sEl=document.getElementById('systolic');
+      const dEl=document.getElementById('diastolic');
+      const nEl=document.getElementById('notes');
+
+      const isoDate = toISOFromPicker(dateEl);
+      const ukDate = toUKDisplayFromISO(isoDate);
+
+      const sVal=sEl.value.trim();
+      const dVal=dEl.value.trim();
+      const nVal=nEl.value.trim();
+      const sNum=Number(sVal); const dNum=Number(dVal);
+      if(!isoDate){alert('Please select a date.'); dateEl.focus(); return;}
+      if(!sVal||isNaN(sNum)||sNum<50||sNum>250){alert('Please enter a valid Systolic value between 50 and 250.'); sEl.focus(); return;}
+      if(!dVal||isNaN(dNum)||dNum<30||dNum>150){alert('Please enter a valid Diastolic value between 30 and 150.'); dEl.focus(); return;}
+
+      const tbody=document.querySelector('#readingsTable tbody');
+      const row=document.createElement('tr');
+
+      const dateCell=document.createElement('td'); dateCell.textContent=ukDate; makeDateEditable(dateCell);
+      const sCell=document.createElement('td'); sCell.textContent=sNum.toString();
+      const dlCell=document.createElement('td'); dlCell.textContent=dNum.toString();
+      const nCell=document.createElement('td'); nCell.textContent=nVal;
+      const aCell=document.createElement('td');
+      const delBtn=document.createElement('button'); delBtn.textContent='Delete'; delBtn.className='btn-danger';
+      delBtn.onclick=function(){row.remove(); updateAverages();};
+      aCell.appendChild(delBtn);
+
+      row.appendChild(dateCell); row.appendChild(sCell); row.appendChild(dlCell); row.appendChild(nCell); row.appendChild(aCell);
+      tbody.appendChild(row);
+
+      sEl.value=''; dEl.value=''; nEl.value=''; sEl.focus(); updateAverages();
+    }
+
+    function clearReadings(){
+      const tbody=document.querySelector('#readingsTable tbody');
+      tbody.innerHTML=''; updateAverages(); document.getElementById('systolic').focus();
+    }
+
+    function updateAverages(){
+      const rows=Array.from(document.querySelectorAll('#readingsTable tbody tr'));
+      let totalS=0,totalD=0,count=0;
+      rows.forEach(r=>{const cells=r.querySelectorAll('td'); const s=Number(cells[1].textContent); const d=Number(cells[2].textContent); if(!isNaN(s)&&!isNaN(d)){totalS+=s; totalD+=d; count++;}});
+      const avgS=count?(totalS/count):0; const avgD=count?(totalD/count):0;
+      document.getElementById('avgSystolic').textContent=count?Math.round(avgS).toString():'–';
+      document.getElementById('avgDiastolic').textContent=count?Math.round(avgD).toString():'–';
+      document.getElementById('summary').textContent=`Total readings: ${count}`;
+    }
+
+    function makeDateEditable(td){
+      td.style.cursor='pointer'; td.title='Double‑click to edit date';
+      td.ondblclick=function(){
+        const currentUK = td.textContent.trim();
+        const input = document.createElement('input'); input.type='date'; input.className='cell-editing';
+        // Convert UK dd-mm-yyyy to ISO for the picker
+        const ukParts = currentUK.split('-');
+        if(ukParts.length===3){ input.value = `${ukParts[2]}-${ukParts[1]}-${ukParts[0]}`; }
+        else { input.value = document.getElementById('readingDate').value; }
+        td.textContent=''; td.appendChild(input); input.focus();
+        function save(){
+          const iso = toISOFromPicker(input);
+          td.textContent = toUKDisplayFromISO(iso);
+        }
+        input.addEventListener('blur', save);
+        input.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ save(); } if(e.key==='Escape'){ td.textContent = currentUK; } });
+      };
+    }
+
+    function sendEmail(){
+      const rows=Array.from(document.querySelectorAll('#readingsTable tbody tr'));
+      if(rows.length===0){alert('No readings to send. Please add at least one reading.'); return;}
+      let body='Blood Pressure Readings\n\n';
+      rows.forEach((r,idx)=>{
+        const cells=r.querySelectorAll('td');
+        const dateUK=cells[0].textContent;
+        const systolic=cells[1].textContent;
+        const diastolic=cells[2].textContent;
+        const notes=cells[3].textContent||'';
+        body+=`${idx+1}. Date: ${dateUK}, Systolic: ${systolic}, Diastolic: ${diastolic}${notes?`, Notes: ${notes}`:''}\n`;
+      });
+      const avgS=document.getElementById('avgSystolic').textContent; const avgD=document.getElementById('avgDiastolic').textContent; body+=`\nAverage Systolic: ${avgS}\nAverage Diastolic: ${avgD}\n`;
+      const now=new Date(); body+=`\nGenerated: ${now.toLocaleString()}\n`;
+      const subject='Blood Pressure Readings';
+      const to='WYICB-WAK.stanleyhealthcentre@nhs.net';
+      const mailto=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      window.location.href=mailto;
+    }
+  </script>
+</body>
+</html>
